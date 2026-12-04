@@ -24,6 +24,16 @@ SRC = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "zdroj" / "skripta.docx
 OUT = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT
 
 PORTRAIT_MAX_IN = 3.5          # obrázky užší než tohle (v palcích ve Wordu) = portrét na okraji
+# Ruční umístění obrázků podle začátku popisku (má přednost před pravidlem šířky):
+#   "portrait" = na okraji vedle textu, "center" = menší, doprostřed, "wide" = přes celou šířku textu
+PLACEMENT = {
+    "Peter L. Berger": "portrait",
+    "Thomas Luckmann": "portrait",
+    "Gaye Tuchman": "portrait",
+    "David Morley": "portrait",
+    "Edward S. Herman": "portrait",
+    "Fotorealistická fotka z avatara": "center",
+}
 MAX_PX_WIDE, MAX_PX_PORTRAIT = 1400, 640
 BAD_ALT = re.compile(r"Obsah generovaný pomocí AI|Není k dispozici|^!?\d+ |^\d{5,}_")
 URL = re.compile(r"(https?://[^\s,;)]+)")
@@ -92,7 +102,10 @@ def caption_from(nodes):
         tail_soup = BeautifulSoup(tail, "html.parser")
         for s in list(tail_soup.find_all(string=True)):
             if s.parent.name != "a" and URL.search(s):
-                frag = BeautifulSoup(URL.sub(r'<a href="\1">\1</a>', html.escape(str(s), quote=False)), "html.parser")
+                pieces = URL.split(str(s))  # liché položky = URL
+                frag = BeautifulSoup("".join(
+                    f'<a href="{html.escape(x)}">{html.escape(x)}</a>' if i % 2 else html.escape(x, quote=False)
+                    for i, x in enumerate(pieces)), "html.parser")
                 s.replace_with(frag)
         text = (f'<span class="cap">{head}</span> ' if head else "") + f'<span class="src">{tail_soup}</span>'
     cap.clear()
@@ -107,6 +120,26 @@ def is_caption_text(nodes):
     first = next((n for n in nodes if not (isinstance(n, NavigableString) and not n.strip())), None)
     return bool(t) and ("Zdroj:" in t or (isinstance(first, Tag) and first.name == "strong"))
 
+
+# odstavec s více obrázky, kde každý má vlastní popisek („[obr] Jméno. Zdroj: … [obr] Jméno. Zdroj: …“)
+# -> rozdělit na samostatné odstavce
+for p in list(soup.find_all("p")):
+    imgs = p.find_all("img", recursive=False)
+    if len(imgs) < 2 or p.get_text().count("Zdroj:") < 2:
+        continue
+    segments, cur = [], []
+    for c in list(p.children):
+        if isinstance(c, Tag) and c.name == "img" and cur:
+            segments.append(cur)
+            cur = []
+        cur.append(c.extract())
+    segments.append(cur)
+    for seg in segments:
+        np_ = soup.new_tag("p")
+        for c in seg:
+            np_.append(c)
+        p.insert_before(np_)
+    p.decompose()
 
 for p in list(soup.find_all("p")):
     if not p.find("img", recursive=False) or p.parent is None:
@@ -130,11 +163,16 @@ for p in list(soup.find_all("p")):
             cap_nodes = [c.extract() for c in list(nxt.children)]
             nxt.decompose()
 
-    portrait = len(imgs) == 1 and width_in(imgs[0]) < PORTRAIT_MAX_IN
-    fig = soup.new_tag("figure", attrs={"class": "portrait" if portrait else ("row" if len(imgs) > 1 else "wide")})
     caption, cap_plain = (caption_from(cap_nodes) if cap_nodes else (None, ""))
+    if len(imgs) > 1:
+        kind = "row"
+    else:
+        kind = "portrait" if width_in(imgs[0]) < PORTRAIT_MAX_IN else "wide"
+        norm = " ".join(cap_plain.split())  # i nezlomitelné mezery z Wordu
+        kind = next((v for k, v in PLACEMENT.items() if norm.startswith(k)), kind)
+    fig = soup.new_tag("figure", attrs={"class": kind})
     for im in imgs:
-        name, (w, h) = export_image(im, portrait)
+        name, (w, h) = export_image(im, kind in ("portrait", "center"))
         alt = im.get("alt", "")
         if not alt or BAD_ALT.search(alt):
             alt = cap_plain

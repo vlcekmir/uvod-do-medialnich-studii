@@ -162,8 +162,11 @@ figure.row img { width: calc(var(--w) * 1in); max-width: 30%; }
 figure.row figcaption { flex-basis: 100%; }
 
 figure.portrait { width: 11rem; }
-figure.portrait img { width: 100%; filter: grayscale(1); transition: filter .3s; }
-figure.portrait img:hover { filter: none; }
+figure.portrait img { width: 100%; }
+
+figure.center { clear: both; text-align: center; }
+figure.center img { width: 18rem; margin: 0 auto; }
+figure.center figcaption { max-width: 28rem; margin-left: auto; margin-right: auto; }
 
 @media (min-width: 78rem) {
   /* portréty na okraji vedle textu (pozor: rem v @media = 16 px, v rozvržení 18 px) */
