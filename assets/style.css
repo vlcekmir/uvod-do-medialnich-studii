@@ -218,3 +218,103 @@ main.home h1 { font-size: 3rem; margin: 3.5rem 0 1rem; }
   figure.portrait { float: right; margin: 0 0 1rem 1rem; width: 4cm; }
   a { text-decoration: none; }
 }
+
+/* ---------- úvodní stránka: mobil vs. počítač ---------- */
+.desktop-only { display: none; }
+
+.full-chapter, .part { scroll-margin-top: 1.5rem; }
+[id] { scroll-margin-top: 1.5rem; }
+
+.part {
+  margin: 6rem 0 0;
+  padding-top: 1rem;
+  border-top: 3px solid var(--line);
+}
+.part-title {
+  font-family: var(--sans);
+  font-size: .85rem;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  margin-bottom: 1.5rem;
+}
+.part .part-intro { font-size: .95rem; }
+
+.full-chapter { margin-top: 5rem; }
+.part + .full-chapter { margin-top: 3rem; }
+.full-chapter .kicker { margin: 0; }
+.full-chapter h2.chapter-title {
+  font-size: 2.1rem;
+  line-height: 1.12;
+  letter-spacing: -.02em;
+  margin: .25rem 0 1.75rem;
+}
+.full-chapter h3 { font-size: 1.15rem; line-height: 1.3; margin: 3rem 0 .75rem; clear: both; }
+.full-chapter h4 { font-size: 1rem; margin: 2rem 0 .5rem; }
+.full-chapter .reading h3 { margin-top: 1.25rem; }
+
+@media (min-width: 64rem) {
+  .desktop-only { display: block; }
+  .mobile-only { display: none; }
+  body.home-page .to-contents { display: none; }
+
+  body.home-page header.site,
+  body.home-page footer.site { max-width: calc(57rem + 2.5rem); }
+
+  .home-layout {
+    display: grid;
+    grid-template-columns: 14rem minmax(0, 40rem);
+    column-gap: 3rem;
+    justify-content: center;
+    padding: 0 1.25rem;
+  }
+  .home-layout main.home { margin: 0; padding: 0; max-width: none; }
+
+  /* portréty uvnitř textu, dokud není místo na okraji */
+  .home-layout figure.portrait { width: 9rem; margin: .3rem 0 1rem 1.5rem; }
+  .home-layout figure.portrait figcaption .src { display: block; }
+
+  .sidebar {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    max-height: 100vh;
+    overflow-y: auto;
+    padding: 3.75rem 0 2rem;
+    font-family: var(--sans);
+    font-size: .8rem;
+    line-height: 1.35;
+    scrollbar-width: thin;
+    hyphens: manual;
+  }
+  .sidebar .label { margin-bottom: .75rem; }
+  .sidebar ol { list-style: none; padding: 0; margin: 0; }
+  .sidebar li { margin: 0; }
+  .sidebar a { display: flex; gap: .5rem; padding: .3rem 0; text-decoration: none; color: var(--fg); }
+  .sidebar a:hover { text-decoration: underline; }
+  .sidebar .num { min-width: 1.2rem; }
+  .sidebar .side-part a {
+    margin-top: 1.1rem;
+    font-size: .68rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+  .sidebar .side-ch > ol { display: none; padding: .15rem 0 .5rem 1.7rem; border-left: 1px solid var(--line); margin-left: .35rem; }
+  .sidebar .side-ch.open > ol { display: block; }
+  .sidebar .side-ch > ol a { color: var(--muted); padding: .2rem 0 .2rem .6rem; }
+  .sidebar .side-ch > ol { padding-left: 0; }
+  .sidebar a.current, .sidebar .side-ch > ol a.current { color: var(--fg); font-weight: 700; }
+}
+
+@media (min-width: 78rem) {
+  body.home-page header.site,
+  body.home-page footer.site { max-width: calc(73rem + 2.5rem); }
+  .home-layout { grid-template-columns: 14rem 40rem 13rem; }
+  .home-layout figure.portrait { width: 11rem; margin: .3rem -14rem 1rem 2rem; }
+}
+
+@media print {
+  .desktop-only { display: block; }
+  .sidebar, .mobile-only { display: none; }
+}

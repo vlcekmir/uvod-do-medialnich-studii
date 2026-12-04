@@ -194,21 +194,22 @@ for ch in chapters:
     ch["slug"] = f"{ch['num']:02d}-{slugify(ch['title'])}"
 
 
-def render_body(elements):
-    """Nadpisy h3 -> h2 s kotvami; sekce četby označit."""
+def render_body(elements, prefix="", shift=0):
+    """Nadpisy h3/h4 -> h2/h3 (s posunem `shift`) a s kotvami; sekce četby označit."""
     out, toc, used = [], [], set()
     reading = False
     for el in elements:
         el = BeautifulSoup(str(el), "html.parser").find()
         if el.name in ("h3", "h4"):
+            top = el.name == "h3"
             text = el.get_text(" ", strip=True)
-            sid = slugify(text) or "sekce"
+            sid = prefix + (slugify(text) or "sekce")
             while sid in used:
                 sid += "-2"
             used.add(sid)
-            el.name = "h2" if el.name == "h3" else "h3"
+            el.name = f"h{(2 if top else 3) + shift}"
             el["id"] = sid
-            if el.name == "h2":
+            if top:
                 toc.append((sid, text))
                 was = reading
                 reading = bool(re.match(r"(Četba|Zdroje)", text))
@@ -227,10 +228,9 @@ def render_body(elements):
 
 # ---------------------------------------------------------------- šablona
 SITE = "Úvod do mediálních studií"
-ORD = {"Část první": "1", "Část druhá": "2", "Část třetí": "3"}
 
 
-def page(title, main, desc=""):
+def page(title, main, desc="", body_class="", script=""):
     full_title = SITE if title == SITE else f"{title} — {SITE}"
     return f"""<!DOCTYPE html>
 <html lang="cs">
@@ -241,15 +241,16 @@ def page(title, main, desc=""):
 <meta name="description" content="{html.escape(desc)}">
 <link rel="stylesheet" href="assets/style.css">
 </head>
-<body>
+<body class="{body_class}">
 <header class="site">
   <a class="home" href="index.html">{SITE}</a>
-  <a href="index.html#obsah">Obsah</a>
+  <a class="to-contents" href="index.html#obsah">Obsah</a>
 </header>
 {main}
 <footer class="site">
   <p>{html.escape(" · ".join(meta_lines))}</p>
 </footer>
+{script}
 </body>
 </html>
 """
@@ -289,6 +290,8 @@ for i, ch in enumerate(chapters):
     (OUT / f"{ch['slug']}.html").write_text(page(ch["title"], main), encoding="utf-8")
 
 # ---------------------------------------------------------------- úvodní stránka
+# Mobil: obsah + úvod, kapitoly na samostatných stránkách.
+# Počítač (CSS ≥ 64rem): boční navigace + celý text na jedné stránce.
 intro_html, intro_toc = render_body(intro)
 toc_parts = []
 for part in parts:
@@ -296,11 +299,40 @@ for part in parts:
         f'<li><a href="{c["slug"]}.html"><span class="num">{c["num"]}</span>{html.escape(c["title"])}</a></li>'
         for c in part["chapters"])
     toc_parts.append(f'<section><h3>{html.escape(part["title"])}</h3><ol>{lis}</ol></section>')
+
+full, side = [], []
+for pi, part in enumerate(parts, 1):
+    pid = f"cast-{pi}"
+    part_intro = "\n".join(str(e) for e in part["intro"])
+    full.append(f'<section class="part" id="{pid}"><p class="part-title">{html.escape(part["title"])}</p>'
+                + (f'<div class="part-intro">{part_intro}</div>' if part_intro else "") + "</section>")
+    side.append(f'<li class="side-part"><a href="#{pid}">{html.escape(part["title"])}</a></li>')
+    for ch in part["chapters"]:
+        cid = f"kapitola-{ch['num']}"
+        content, toc = render_body(ch["body"], prefix=f"k{ch['num']}-", shift=1)
+        full.append(f"""<section class="full-chapter" id="{cid}">
+<p class="kicker">Kapitola {ch['num']}</p>
+<h2 class="chapter-title">{html.escape(ch['title'])}</h2>
+{toc_block(toc)}
+{content}
+</section>""")
+        subs = "".join(f'<li><a href="#{sid}">{html.escape(t)}</a></li>' for sid, t in toc)
+        side.append(f'<li class="side-ch"><a href="#{cid}"><span class="num">{ch["num"]}</span>'
+                    f'{html.escape(ch["title"])}</a><ol>{subs}</ol></li>')
+
 first = chapters[0]
-main = f"""<main class="home">
+main = f"""<div class="home-layout">
+<nav class="sidebar desktop-only" aria-label="Obsah">
+<p class="label">Obsah</p>
+<ol>
+<li class="side-ch"><a href="#uvod"><span class="num">0</span>Úvod</a><ol>{"".join(f'<li><a href="#{sid}">{html.escape(t)}</a></li>' for sid, t in intro_toc)}</ol></li>
+{"".join(side)}
+</ol>
+</nav>
+<main class="home">
 <h1>{SITE}</h1>
 <p class="meta">{"<br>".join(html.escape(l) for l in meta_lines)}</p>
-<nav id="obsah" class="contents" aria-label="Obsah">
+<nav id="obsah" class="contents mobile-only" aria-label="Obsah">
 <h2>Obsah</h2>
 <ol class="intro-link"><li><a href="#uvod"><span class="num">0</span>Úvod</a></li></ol>
 {"".join(toc_parts)}
@@ -309,9 +341,44 @@ main = f"""<main class="home">
 <h2 class="section-title">Úvod</h2>
 {intro_html}
 </article>
-<nav class="pager"><span></span>{ch_link(first, "next")}</nav>
-</main>"""
-(OUT / "index.html").write_text(page(SITE, main, "Skripta ke kurzu Úvod do mediálních studií."), encoding="utf-8")
+<nav class="pager mobile-only"><span></span>{ch_link(first, "next")}</nav>
+<div class="full-text desktop-only">
+{"".join(full)}
+</div>
+</main>
+</div>"""
+script = """<script>
+/* zvýraznění aktuální kapitoly a podkapitoly v boční navigaci */
+(function () {
+  var side = document.querySelector('.sidebar');
+  if (!side || !window.matchMedia) return;
+  var links = [].slice.call(side.querySelectorAll('a[href^="#"]'));
+  var items = links.map(function (a) { return [a, document.getElementById(a.hash.slice(1))]; })
+                   .filter(function (x) { return x[1]; });
+  var current = null, ticking = false;
+  function update() {
+    ticking = false;
+    if (getComputedStyle(side).display === 'none') return;
+    var hit = null;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i][1].getBoundingClientRect().top < 140) hit = items[i][0]; else break;
+    }
+    if (hit === current) return;
+    side.querySelectorAll('.current, .open').forEach(function (el) { el.classList.remove('current', 'open'); });
+    current = hit;
+    if (!hit) return;
+    hit.classList.add('current');
+    var ch = hit.closest('.side-ch');
+    if (ch) ch.classList.add('open');
+    var r = hit.getBoundingClientRect(), s = side.getBoundingClientRect();
+    if (r.top < s.top + 40 || r.bottom > s.bottom - 40) side.scrollTop += r.top - s.top - s.height / 3;
+  }
+  window.addEventListener('scroll', function () { if (!ticking) { ticking = true; requestAnimationFrame(update); } }, { passive: true });
+  window.addEventListener('resize', update);
+  update();
+})();
+</script>"""
+(OUT / "index.html").write_text(page(SITE, main, "Skripta ke kurzu Úvod do mediálních studií.", "home-page", script), encoding="utf-8")
 (OUT / ".nojekyll").write_text("")
 shutil.rmtree(tmp)
 print(f"Hotovo: {len(chapters)} kapitol, {len(list(img_out.iterdir()))} obrázků -> {OUT}")
