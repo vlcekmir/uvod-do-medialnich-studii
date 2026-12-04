@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""Sestaví statický web ze skript (Word .docx).
+
+Použití:
+    python3 tools/build.py [zdroj/skripta.docx] [výstupní složka]
+
+Výchozí: zdroj/skripta.docx -> kořen repozitáře (index.html, kapitoly, img/).
+Potřebuje: pandoc, Python balíčky beautifulsoup4 a Pillow.
+"""
+import html
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unicodedata
+from pathlib import Path
+
+from bs4 import BeautifulSoup, NavigableString, Tag
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "zdroj" / "skripta.docx"
+OUT = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT
+
+PORTRAIT_MAX_IN = 3.5          # obrázky užší než tohle (v palcích ve Wordu) = portrét na okraji
+MAX_PX_WIDE, MAX_PX_PORTRAIT = 1400, 640
+BAD_ALT = re.compile(r"Obsah generovaný pomocí AI|Není k dispozici|^!?\d+ |^\d{5,}_")
+URL = re.compile(r"(https?://[^\s,;)]+)")
+
+
+def slugify(text):
+    t = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-")
+
+
+def width_in(img):
+    m = re.search(r"width:([\d.]+)in", img.get("style", ""))
+    return float(m.group(1)) if m else 6.5
+
+
+# ---------------------------------------------------------------- převod
+tmp = Path(tempfile.mkdtemp())
+subprocess.run(["pandoc", str(SRC), "-t", "html", "--wrap=none",
+                f"--extract-media={tmp}", "-o", str(tmp / "doc.html")], check=True)
+soup = BeautifulSoup((tmp / "doc.html").read_text(encoding="utf-8"), "html.parser")
+
+# prázdné nadpisy a odstavce pryč
+for el in soup.find_all(["h1", "h2", "h3", "p"]):
+    if not el.get_text(strip=True) and not el.find("img"):
+        el.decompose()
+
+# ---------------------------------------------------------------- obrázky
+img_out = OUT / "img"
+if img_out.exists():
+    shutil.rmtree(img_out)
+img_out.mkdir(parents=True)
+
+
+def export_image(img, portrait):
+    src = Path(img["src"])
+    im = Image.open(src)
+    limit = MAX_PX_PORTRAIT if portrait else MAX_PX_WIDE
+    name = src.name
+    if getattr(im, "is_animated", False):
+        shutil.copy(src, img_out / name)
+        return name, im.size
+    if im.width > limit:
+        im = im.resize((limit, round(im.height * limit / im.width)), Image.LANCZOS)
+    # velké PNG fotky bez průhlednosti -> JPEG
+    opaque = im.mode in ("RGB", "L") or (im.mode == "RGBA" and im.getchannel("A").getextrema()[0] == 255)
+    if src.suffix.lower() == ".png" and src.stat().st_size > 250_000 and opaque:
+        name = src.stem + ".jpg"
+        im.convert("RGB").save(img_out / name, quality=82, optimize=True)
+    elif src.suffix.lower() in (".jpg", ".jpeg"):
+        im.convert("RGB").save(img_out / name, quality=82, optimize=True)
+    else:
+        im.save(img_out / name, optimize=True)
+    return name, im.size
+
+
+def caption_from(nodes):
+    """Popisek: „Jméno. Zdroj: …“ -> jméno normálně, zdroj drobně, URL jako odkazy."""
+    cap = soup.new_tag("figcaption")
+    for n in nodes:
+        cap.append(n)
+    text = cap.decode_contents().strip()
+    m = re.search(r"Zdroj:", text)
+    if m:
+        head, tail = text[:m.start()].rstrip(), text[m.start():]
+        # zdroj: odkazy z holých URL (jen mimo existující <a>)
+        tail_soup = BeautifulSoup(tail, "html.parser")
+        for s in list(tail_soup.find_all(string=True)):
+            if s.parent.name != "a" and URL.search(s):
+                frag = BeautifulSoup(URL.sub(r'<a href="\1">\1</a>', html.escape(str(s), quote=False)), "html.parser")
+                s.replace_with(frag)
+        text = (f'<span class="cap">{head}</span> ' if head else "") + f'<span class="src">{tail_soup}</span>'
+    cap.clear()
+    cap.append(BeautifulSoup(text, "html.parser"))
+    plain = BeautifulSoup(text, "html.parser").find(class_="cap")
+    plain = plain or cap
+    return cap, plain.get_text(" ", strip=True).rstrip(" .:")
+
+
+def is_caption_text(nodes):
+    t = "".join(n.get_text() if isinstance(n, Tag) else str(n) for n in nodes).strip()
+    first = next((n for n in nodes if not (isinstance(n, NavigableString) and not n.strip())), None)
+    return bool(t) and ("Zdroj:" in t or (isinstance(first, Tag) and first.name == "strong"))
+
+
+for p in list(soup.find_all("p")):
+    if not p.find("img", recursive=False) or p.parent is None:
+        continue
+    children = list(p.children)
+    imgs = [c for c in children if isinstance(c, Tag) and c.name == "img"]
+    rest = [c for c in children if c not in imgs]
+    has_text = any((isinstance(c, Tag) and c.get_text(strip=True)) or (isinstance(c, NavigableString) and c.strip()) for c in rest)
+
+    cap_nodes, body_nodes = [], []
+    if has_text:
+        if is_caption_text(rest):
+            cap_nodes = [c.extract() for c in rest]
+        else:
+            body_nodes = rest
+    else:
+        nxt = p.find_next_sibling()
+        if nxt is not None and nxt.name == "p" and not nxt.find("img") and (
+                (len(nxt.get_text()) < 600 and is_caption_text(list(nxt.children)))
+                or len(nxt.get_text(strip=True)) < 140):
+            cap_nodes = [c.extract() for c in list(nxt.children)]
+            nxt.decompose()
+
+    portrait = len(imgs) == 1 and width_in(imgs[0]) < PORTRAIT_MAX_IN
+    fig = soup.new_tag("figure", attrs={"class": "portrait" if portrait else ("row" if len(imgs) > 1 else "wide")})
+    caption, cap_plain = (caption_from(cap_nodes) if cap_nodes else (None, ""))
+    for im in imgs:
+        name, (w, h) = export_image(im, portrait)
+        alt = im.get("alt", "")
+        if not alt or BAD_ALT.search(alt):
+            alt = cap_plain
+        new = soup.new_tag("img", attrs={"src": f"img/{name}", "alt": alt, "width": w, "height": h, "loading": "lazy"})
+        if len(imgs) > 1:
+            new["style"] = f"--w:{width_in(im):.2f}"
+        fig.append(new)
+    if caption:
+        fig.append(caption)
+
+    # obrázek v citaci (blockquote) vytáhnout ven
+    anchor = p.parent if p.parent.name == "blockquote" and len(p.parent.find_all("p")) == 1 else p
+    anchor.insert_before(fig)
+    if body_nodes:
+        np_ = soup.new_tag("p")
+        for c in body_nodes:
+            np_.append(c.extract())
+        anchor.insert_before(np_)
+    anchor.decompose()
+
+# ---------------------------------------------------------------- členění
+body = soup  # top-level sekvence prvků
+parts, chapters, intro = [], [], []
+current_part, current = None, None
+for el in list(body.children):
+    if isinstance(el, NavigableString):
+        continue
+    if el.name == "h1":
+        if current_part is None and not parts and not chapters and el.get_text(strip=True).startswith("Úvod do"):
+            continue  # titul dokumentu
+        current_part = {"title": el.get_text(strip=True), "intro": [], "chapters": []}
+        parts.append(current_part)
+        current = None
+        continue
+    if el.name == "h2":
+        title = el.get_text(strip=True)
+        m = re.match(r"(\d+)\.\s*(.+)", title)
+        if m:
+            current = {"num": int(m.group(1)), "title": m.group(2), "part": current_part, "body": []}
+            chapters.append(current)
+            current_part["chapters"].append(current)
+        else:
+            current = {"num": 0, "title": title, "part": None, "body": intro}
+        continue
+    if current is not None:
+        current["body"].append(el)
+    elif current_part is not None:
+        current_part["intro"].append(el)
+    else:
+        intro.append(el)  # titulní řádky (Zpracoval, místo, rok)
+
+meta_lines = []
+while intro and intro[0].name == "p" and not intro[0].find("a") and len(intro[0].get_text()) < 120:
+    meta_lines.append(intro.pop(0).get_text(strip=True))
+
+for ch in chapters:
+    ch["slug"] = f"{ch['num']:02d}-{slugify(ch['title'])}"
+
+
+def render_body(elements):
+    """Nadpisy h3 -> h2 s kotvami; sekce četby označit."""
+    out, toc, used = [], [], set()
+    reading = False
+    for el in elements:
+        el = BeautifulSoup(str(el), "html.parser").find()
+        if el.name in ("h3", "h4"):
+            text = el.get_text(" ", strip=True)
+            sid = slugify(text) or "sekce"
+            while sid in used:
+                sid += "-2"
+            used.add(sid)
+            el.name = "h2" if el.name == "h3" else "h3"
+            el["id"] = sid
+            if el.name == "h2":
+                toc.append((sid, text))
+                was = reading
+                reading = bool(re.match(r"(Četba|Zdroje)", text))
+                if was:
+                    out.append("</section>")
+                if reading:
+                    out.append('<section class="reading">')
+        out.append(str(el))
+    if reading:
+        out.append("</section>")
+    html_ = "\n".join(out)
+    # první odstavec = perex
+    html_ = re.sub(r"^<p>", '<p class="lead">', html_, count=1)
+    return html_, toc
+
+
+# ---------------------------------------------------------------- šablona
+SITE = "Úvod do mediálních studií"
+ORD = {"Část první": "1", "Část druhá": "2", "Část třetí": "3"}
+
+
+def page(title, main, desc=""):
+    full_title = SITE if title == SITE else f"{title} — {SITE}"
+    return f"""<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{html.escape(full_title)}</title>
+<meta name="description" content="{html.escape(desc)}">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site">
+  <a class="home" href="index.html">{SITE}</a>
+  <a href="index.html#obsah">Obsah</a>
+</header>
+{main}
+<footer class="site">
+  <p>{html.escape(" · ".join(meta_lines))}</p>
+</footer>
+</body>
+</html>
+"""
+
+
+def toc_block(toc):
+    items = [f'<li><a href="#{sid}">{html.escape(t)}</a></li>' for sid, t in toc]
+    return f'<nav class="toc" aria-label="V této kapitole"><p class="label">V této kapitole</p><ol>{"".join(items)}</ol></nav>'
+
+
+def ch_link(ch, cls):
+    label = "Předchozí" if cls == "prev" else "Další"
+    return (f'<a class="{cls}" href="{ch["slug"]}.html"><span class="label">{label}</span>'
+            f'<span>{ch["num"]}. {html.escape(ch["title"])}</span></a>')
+
+
+# ---------------------------------------------------------------- kapitoly
+for i, ch in enumerate(chapters):
+    content, toc = render_body(ch["body"])
+    part = ch["part"]
+    part_intro = ""
+    if part["chapters"][0] is ch and part["intro"]:
+        part_intro = ('<aside class="part-intro"><p class="label">Úvod k části</p>'
+                      + "\n".join(str(e) for e in part["intro"]) + "</aside>")
+    prev_ = ch_link(chapters[i - 1], "prev") if i > 0 else '<a class="prev" href="index.html"><span class="label">Předchozí</span><span>Úvod</span></a>'
+    next_ = ch_link(chapters[i + 1], "next") if i + 1 < len(chapters) else ""
+    main = f"""<main class="chapter">
+<p class="kicker">{html.escape(part['title'])} · Kapitola {ch['num']}</p>
+<h1>{html.escape(ch['title'])}</h1>
+{part_intro}
+{toc_block(toc)}
+<article>
+{content}
+</article>
+<nav class="pager">{prev_}{next_}</nav>
+</main>"""
+    (OUT / f"{ch['slug']}.html").write_text(page(ch["title"], main), encoding="utf-8")
+
+# ---------------------------------------------------------------- úvodní stránka
+intro_html, intro_toc = render_body(intro)
+toc_parts = []
+for part in parts:
+    lis = "".join(
+        f'<li><a href="{c["slug"]}.html"><span class="num">{c["num"]}</span>{html.escape(c["title"])}</a></li>'
+        for c in part["chapters"])
+    toc_parts.append(f'<section><h3>{html.escape(part["title"])}</h3><ol>{lis}</ol></section>')
+first = chapters[0]
+main = f"""<main class="home">
+<h1>{SITE}</h1>
+<p class="meta">{"<br>".join(html.escape(l) for l in meta_lines)}</p>
+<nav id="obsah" class="contents" aria-label="Obsah">
+<h2>Obsah</h2>
+<ol class="intro-link"><li><a href="#uvod"><span class="num">0</span>Úvod</a></li></ol>
+{"".join(toc_parts)}
+</nav>
+<article id="uvod">
+<h2 class="section-title">Úvod</h2>
+{intro_html}
+</article>
+<nav class="pager"><span></span>{ch_link(first, "next")}</nav>
+</main>"""
+(OUT / "index.html").write_text(page(SITE, main, "Skripta ke kurzu Úvod do mediálních studií."), encoding="utf-8")
+(OUT / ".nojekyll").write_text("")
+shutil.rmtree(tmp)
+print(f"Hotovo: {len(chapters)} kapitol, {len(list(img_out.iterdir()))} obrázků -> {OUT}")
