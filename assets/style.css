@@ -165,15 +165,15 @@ figure.portrait { width: 11rem; }
 figure.portrait img { width: 100%; filter: grayscale(1); transition: filter .3s; }
 figure.portrait img:hover { filter: none; }
 
-@media (min-width: 64rem) {
-  /* portréty na okraji vedle textu */
+@media (min-width: 78rem) {
+  /* portréty na okraji vedle textu (pozor: rem v @media = 16 px, v rozvržení 18 px) */
   figure.portrait {
     float: right;
     clear: right;
     margin: .3rem -13rem 1rem 2rem;
   }
 }
-@media (max-width: 63.99rem) {
+@media (max-width: 77.99rem) {
   figure.portrait { float: right; width: 8.5rem; margin: .3rem 0 1rem 1.25rem; }
   figure.portrait figcaption .src { display: none; }
 }
@@ -253,7 +253,7 @@ main.home h1 { font-size: 3rem; margin: 3.5rem 0 1rem; }
 .full-chapter h4 { font-size: 1rem; margin: 2rem 0 .5rem; }
 .full-chapter .reading h3 { margin-top: 1.25rem; }
 
-@media (min-width: 64rem) {
+@media (min-width: 68rem) {
   .desktop-only { display: block; }
   .mobile-only { display: none; }
   body.home-page .to-contents { display: none; }
@@ -300,17 +300,16 @@ main.home h1 { font-size: 3rem; margin: 3.5rem 0 1rem; }
     letter-spacing: .08em;
     text-transform: uppercase;
   }
-  .sidebar .side-ch > ol { display: none; padding: .15rem 0 .5rem 1.7rem; border-left: 1px solid var(--line); margin-left: .35rem; }
+  .sidebar .side-ch > ol { display: none; padding: 0; margin: .1rem 0 .6rem 1.7rem; border-left: 1px solid var(--line); }
   .sidebar .side-ch.open > ol { display: block; }
-  .sidebar .side-ch > ol a { color: var(--muted); padding: .2rem 0 .2rem .6rem; }
-  .sidebar .side-ch > ol { padding-left: 0; }
+  .sidebar .side-ch > ol a { color: var(--muted); padding: .22rem 0 .22rem .75rem; }
   .sidebar a.current, .sidebar .side-ch > ol a.current { color: var(--fg); font-weight: 700; }
 }
 
-@media (min-width: 78rem) {
+@media (min-width: 86rem) {
   body.home-page header.site,
   body.home-page footer.site { max-width: calc(73rem + 2.5rem); }
-  .home-layout { grid-template-columns: 14rem 40rem 13rem; }
+  .home-layout { grid-template-columns: 14rem minmax(0, 40rem) 13rem; }
   .home-layout figure.portrait { width: 11rem; margin: .3rem -14rem 1rem 2rem; }
 }
 

@@ -5,7 +5,7 @@ Statický web vygenerovaný ze skript ve Wordu (`zdroj/skripta.docx`).
 
 ## Struktura
 
-- `index.html` – na počítači celý text na jedné stránce s boční navigací; na mobilu (šířka pod ~1150 px) titulní strana s obsahem a úvodem, kapitoly se otevírají jako samostatné stránky
+- `index.html` – na počítači celý text na jedné stránce s boční navigací; na mobilu (okno užší než asi 1090 px) titulní strana s obsahem a úvodem, kapitoly se otevírají jako samostatné stránky
 - `01-….html` až `12-….html` – jedna stránka na kapitolu
 - `assets/style.css` – veškerý vzhled
 - `img/` – obrázky vytažené z dokumentu (zmenšené)
