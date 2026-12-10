@@ -1,13 +1,15 @@
 # Úvod do mediálních studií — web skript
 
 Statický web vygenerovaný ze skript ve Wordu (`zdroj/skripta.docx`).
-Žádný framework: jen HTML, jedno CSS a obrázky (na úvodní stránce je pár řádků JavaScriptu, který v boční navigaci zvýrazňuje, kde čtenář právě je).
+Žádný framework: jen HTML, jedno CSS a obrázky. JavaScript slouží jen ke zvětšení obrázků po kliknutí a na úvodní stránce ke zvýraznění aktuálního místa v boční navigaci.
 
 ## Struktura
 
 - `index.html` – na počítači celý text na jedné stránce s boční navigací; na mobilu (okno užší než asi 1090 px) titulní strana s obsahem a úvodem, kapitoly se otevírají jako samostatné stránky
 - `01-….html` až `12-….html` – jedna stránka na kapitolu
-- `assets/style.css` – veškerý vzhled
+- `literatura.html` – četba ze všech kapitol podle úrovní (sestavuje se automaticky ze sekcí četby)
+- `rejstrik.html` – jmenný a věcný rejstřík
+- `assets/style.css` – veškerý vzhled; `assets/site.js` – zvětšení obrázků po kliknutí
 - `img/` – obrázky vytažené z dokumentu (zmenšené)
 - `tools/build.py` – skript, který web znovu sestaví z .docx
 - `zdroj/` – sem patří zdrojový dokument `skripta.docx` (do repozitáře se nenahrává, viz `.gitignore`)
@@ -17,6 +19,15 @@ Statický web vygenerovaný ze skript ve Wordu (`zdroj/skripta.docx`).
 1. Upravte skripta ve Wordu a uložte je jako `zdroj/skripta.docx`.
 2. Spusťte `python3 tools/build.py` (potřebuje `pandoc` a Python balíčky `beautifulsoup4`, `Pillow`).
 3. Změny nahrajte na GitHub.
+
+Datum v patičce se mění v `tools/build.py` (proměnná `UPDATED`).
+
+## Rejstřík
+
+Hesla jsou v `tools/rejstrik.txt` (sekce `[jmena]` a `[pojmy]`), jeden řádek = jedno heslo:
+`Heslo = vzor|vzor`. Vzor stačí jako kmen slova („Baudrillard“ najde i „Baudrillardovi“),
+čímž se obchází české skloňování. Odkazy na kapitoly a podkapitoly se dopočítají při sestavení;
+heslo, které se v textu nenajde, skript vypíše.
 
 Struktura dokumentu, se kterou skript počítá: Nadpis 1 = část („Část první“),
 Nadpis 2 = kapitola („1. Komunikace a média“), Nadpis 3 = podkapitola.

@@ -285,6 +285,8 @@ def render_body(elements, prefix="", shift=0):
 
 # ---------------------------------------------------------------- šablona
 SITE = "Úvod do mediálních studií"
+# řádek v patičce všech stránek – při každé větší aktualizaci textu upravte
+UPDATED = "Aktualizováno 10. 12. 2026 – zveřejněná kompletní verze textu a rozeslaná studujícím."
 
 
 def page(title, main, desc="", body_class="", script=""):
@@ -299,6 +301,7 @@ def page(title, main, desc="", body_class="", script=""):
 <meta name="robots" content="noindex, nofollow">
 <meta name="tdm-reservation" content="1">
 <link rel="stylesheet" href="assets/style.css">
+<script src="assets/site.js" defer></script>
 </head>
 <body class="{body_class}">
 <header class="site">
@@ -308,6 +311,7 @@ def page(title, main, desc="", body_class="", script=""):
 {main}
 <footer class="site">
   <p>{html.escape(" · ".join(meta_lines))}</p>
+  <p class="updated">{html.escape(UPDATED)}</p>
 </footer>
 {script}
 </body>
@@ -322,9 +326,47 @@ def toc_block(toc):
 
 def ch_link(ch, cls):
     label = "Předchozí" if cls == "prev" else "Další"
+    num = f'{ch["num"]}. ' if ch["num"] else ""
     return (f'<a class="{cls}" href="{ch["slug"]}.html"><span class="label">{label}</span>'
-            f'<span>{ch["num"]}. {html.escape(ch["title"])}</span></a>')
+            f'<span>{num}{html.escape(ch["title"])}</span></a>')
 
+
+# ---------------------------------------------------------------- přílohy: literatura a rejstřík
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import prilohy  # noqa: E402
+
+by_num = {ch["num"]: ch for ch in chapters}
+sections = {ch["num"]: prilohy.chapter_sections(ch, render_body(ch["body"])[1]) for ch in chapters}
+reading = prilohy.collect_reading(chapters)
+index_data, missing = prilohy.build_index(
+    prilohy.load_entries(Path(__file__).resolve().parent / "rejstrik.txt"), chapters, sections)
+if missing:
+    print("Hesla rejstříku, která se v textu nenašla:", ", ".join(missing))
+
+APPX = [{"num": None, "slug": "literatura", "title": "Literatura"},
+        {"num": None, "slug": "rejstrik", "title": "Rejstřík"}]
+# odkazy pro samostatné stránky (mobil) a pro celý text na úvodní stránce (počítač)
+pages_ch = lambda n: f'{by_num[n]["slug"]}.html'  # noqa: E731
+pages_sec = lambda n, sid: pages_ch(n) + (f"#{sid}" if sid else "")  # noqa: E731
+full_ch = lambda n: f"#kapitola-{n}"  # noqa: E731
+full_sec = lambda n, sid: f"#k{n}-{sid}" if sid else full_ch(n)  # noqa: E731
+APPX[0]["pages"] = prilohy.render_reading(reading, pages_ch)
+APPX[0]["full"] = prilohy.render_reading(reading, full_ch)
+APPX[1]["pages"] = prilohy.render_index(index_data, pages_sec)
+APPX[1]["full"] = prilohy.render_index(index_data, full_sec)
+
+for i, ap in enumerate(APPX):
+    prev_ = ch_link(chapters[-1] if i == 0 else APPX[i - 1], "prev")
+    next_ = ch_link(APPX[i + 1], "next") if i + 1 < len(APPX) else ""
+    main = f"""<main class="chapter appendix">
+<p class="kicker">Přílohy</p>
+<h1>{ap['title']}</h1>
+<article>
+{ap['pages']}
+</article>
+<nav class="pager">{prev_}{next_}</nav>
+</main>"""
+    (OUT / f"{ap['slug']}.html").write_text(page(ap["title"], main), encoding="utf-8")
 
 # ---------------------------------------------------------------- kapitoly
 for i, ch in enumerate(chapters):
@@ -335,7 +377,7 @@ for i, ch in enumerate(chapters):
         part_intro = ('<aside class="part-intro"><p class="label">Úvod k části</p>'
                       + "\n".join(str(e) for e in part["intro"]) + "</aside>")
     prev_ = ch_link(chapters[i - 1], "prev") if i > 0 else '<a class="prev" href="index.html"><span class="label">Předchozí</span><span>Úvod</span></a>'
-    next_ = ch_link(chapters[i + 1], "next") if i + 1 < len(chapters) else ""
+    next_ = ch_link(chapters[i + 1], "next") if i + 1 < len(chapters) else ch_link(APPX[0], "next")
     main = f"""<main class="chapter">
 <p class="kicker">{html.escape(part['title'])} · Kapitola {ch['num']}</p>
 <h1>{html.escape(ch['title'])}</h1>
@@ -358,6 +400,8 @@ for part in parts:
         f'<li><a href="{c["slug"]}.html"><span class="num">{c["num"]}</span>{html.escape(c["title"])}</a></li>'
         for c in part["chapters"])
     toc_parts.append(f'<section><h3>{html.escape(part["title"])}</h3><ol>{lis}</ol></section>')
+toc_parts.append('<section><h3>Přílohy</h3><ol>' + "".join(
+    f'<li><a href="{a["slug"]}.html"><span class="num"></span>{a["title"]}</a></li>' for a in APPX) + '</ol></section>')
 
 full, side = [], []
 for pi, part in enumerate(parts, 1):
@@ -378,6 +422,17 @@ for pi, part in enumerate(parts, 1):
         subs = "".join(f'<li><a href="#{sid}">{html.escape(t)}</a></li>' for sid, t in toc)
         side.append(f'<li class="side-ch"><a href="#{cid}"><span class="num">{ch["num"]}</span>'
                     f'{html.escape(ch["title"])}</a><ol>{subs}</ol></li>')
+
+full.append('<section class="part" id="prilohy"><p class="part-title">Přílohy</p></section>')
+side.append('<li class="side-part"><a href="#prilohy">Přílohy</a></li>')
+for a in APPX:
+    body_ = a["full"].replace("<h2", "<h3").replace("</h2>", "</h3>")
+    full.append(f'<section class="full-chapter appendix" id="{a["slug"]}">'
+                f'<h2 class="chapter-title">{a["title"]}</h2>{body_}</section>')
+    subs = ""
+    if a["slug"] == "rejstrik":
+        subs = '<ol><li><a href="#jmena">Jmenný rejstřík</a></li><li><a href="#pojmy">Věcný rejstřík</a></li></ol>'
+    side.append(f'<li class="side-ch"><a href="#{a["slug"]}"><span class="num"></span>{a["title"]}</a>{subs}</li>')
 
 first = chapters[0]
 main = f"""<div class="home-layout">
