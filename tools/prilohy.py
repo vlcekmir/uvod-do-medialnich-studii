@@ -53,7 +53,7 @@ READING_GROUPS = [
     ("Základní", ["Základní"]),
     ("Rozšiřující", ["Rozšiřující"]),
     ("Doporučená", ["Doporučená"]),
-    ("Bez určené úrovně", [None]),
+    ("Další četba", [None, "Další četba"]),
     ("Zdroje citací a zmíněné zdroje", ["Zdroje citací", "Zmíněné zdroje"]),
     ("Promítané ukázky", ["Promítané ukázky"]),
 ]
