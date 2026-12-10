@@ -29,3 +29,16 @@ obrázky užší než cca 9 cm se berou jako portréty a zobrazí se na okraji.
 2. V repozitáři otevřete *Settings → Pages*.
 3. V části *Build and deployment* zvolte *Deploy from a branch*, větev `main` a složku `/ (root)`.
 4. Po minutě až dvou bude web na adrese `https://<uživatel>.github.io/<repozitář>/`.
+
+## Výhrada proti AI tréninku a indexaci
+
+- `robots.txt` – zákaz pro jmenované AI roboty a (`User-agent: *`) pro všechny ostatní včetně vyhledávačů
+- `.well-known/tdmrep.json` – výhrada vytěžování podle TDM Reservation Protocol pro celý web
+- každá stránka má v `<head>` `<meta name="robots" content="noindex, nofollow">` a `<meta name="tdm-reservation" content="1">`;
+  tagy vkládá šablona v `tools/build.py` (funkce `page`), takže je mají i nově vygenerované stránky
+- HTTP hlavičky (`TDM-Reservation`, `X-Robots-Tag`) GitHub Pages nastavit neumí
+
+Pozor: web běží jako projektová stránka na `vlcekmir.github.io/uvod-do-medialnich-studii/`.
+Roboti hledají `robots.txt` a `.well-known/tdmrep.json` jen v kořeni domény (`vlcekmir.github.io/…`),
+soubory v tomto repozitáři proto fungují až po přesunu webu na vlastní doménu nebo do repozitáře `vlcekmir.github.io`.
+Účinné jsou zatím meta tagy ve stránkách.

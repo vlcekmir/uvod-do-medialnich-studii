@@ -277,6 +277,8 @@ def page(title, main, desc="", body_class="", script=""):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(full_title)}</title>
 <meta name="description" content="{html.escape(desc)}">
+<meta name="robots" content="noindex, nofollow">
+<meta name="tdm-reservation" content="1">
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body class="{body_class}">
