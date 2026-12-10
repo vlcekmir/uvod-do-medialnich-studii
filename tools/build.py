@@ -32,6 +32,7 @@ PLACEMENT = {
     "Gaye Tuchman": "portrait",
     "David Morley": "portrait",
     "Edward S. Herman": "portrait",
+    "Brooke Erin Duffy": "portrait",
     "Fotorealistická fotka z avatara": "center",
 }
 MAX_PX_WIDE, MAX_PX_PORTRAIT = 1400, 640
@@ -120,6 +121,24 @@ def is_caption_text(nodes):
     first = next((n for n in nodes if not (isinstance(n, NavigableString) and not n.strip())), None)
     return bool(t) and ("Zdroj:" in t or (isinstance(first, Tag) and first.name == "strong"))
 
+
+# obrázek s popiskem oddělený od okolního textu jen zalomením řádku (Shift+Enter):
+#  - v nadpisu: „Nadpis<br>[obr] Popisek“ -> nadpis + nový odstavec s obrázkem
+#  - v odstavci: „[obr] Popisek<br>Text…“ -> odstavec s obrázkem + nový odstavec s textem
+for el in list(soup.find_all(["h1", "h2", "h3", "h4", "p"])):
+    img, br = el.find("img", recursive=False), el.find("br", recursive=False)
+    if not img or not br:
+        continue
+    in_heading = el.name != "p"
+    if not in_heading and img not in br.find_previous_siblings():
+        continue
+    after = [n.extract() for n in list(br.next_siblings)]
+    br.extract()
+    np_ = soup.new_tag("p")
+    for n in after:
+        np_.append(n)
+    if np_.get_text(strip=True) or np_.find("img"):
+        el.insert_after(np_)
 
 # odstavec s více obrázky, kde každý má vlastní popisek („[obr] Jméno. Zdroj: … [obr] Jméno. Zdroj: …“)
 # -> rozdělit na samostatné odstavce
